@@ -235,7 +235,7 @@ def get_artifact_main_entity_iri(
     manifest: Path | tuple[Path, Path, Graph],
     artifact_graph: Graph = None,
     cc: URIRef = None,
-    atype: URIRef = None,
+    atype: URIRef | list[URIRef] | None = None,
 ) -> URIRef:
     """Gets the IRI of the instance of the Main Entity in an artifact where the class of the Main Entity is either
     one of KNOWN_ENTITY_CLASSES or supplied in the Manifest either as a class to search for - by using schema:additionalType
@@ -303,7 +303,9 @@ def get_artifact_main_entity_iri(
         )
 
     # get Main Entity class using specified atype
-    if atype is not None:
+    if isinstance(atype, list):
+        known_entity_classes.extend(str(cls) for cls in atype)
+    elif atype is not None:
         known_entity_classes.append(str(atype))
 
     # get Main Entity class via Manifest additionalType indicated
@@ -396,7 +398,8 @@ def get_version_indicators_local(
             (manifest_path, manifest_root, manifest_graph),
             artifact_graph,
             version_indicators.get("conformance_claim"),
-            version_indicators.get("additional_type"),
+            version_indicators.get("additional_types")
+            or version_indicators.get("additional_type"),
         )
 
     # if we have a Main Entity at this point, we can get the content-based Indicators
@@ -799,6 +802,10 @@ def _get_manifest_artifact_metadata(manifest: tuple[Path, Path, Graph]) -> dict:
             v = r["v"] if r.get("v") is not None else None
             cc = URIRef(r["cc"]) if r.get("cc") is not None else None
             atype = URIRef(r["atype"]) if r.get("atype") is not None else None
+            # A manifest query can return several class bindings for one file.
+            additional_types = artifacts_info.get(file, {}).get("additional_types", [])
+            if atype is not None and atype not in additional_types:
+                additional_types.append(atype)
             if r.get("sync") is not None:
                 sync = False if r["sync"] == "false" else True
             else:
@@ -812,7 +819,7 @@ def _get_manifest_artifact_metadata(manifest: tuple[Path, Path, Graph]) -> dict:
                 "version_info": v,
                 "file_size": None,
                 "conformance_claim": cc,
-                "additional_type": atype,
+                "additional_types": additional_types,
                 "sync": sync,
             }
 

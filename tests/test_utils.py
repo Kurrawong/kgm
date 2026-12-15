@@ -9,6 +9,7 @@ from rdflib.namespace import PROF, RDF, SDO, SKOS, XSD
 from typer.testing import CliRunner
 
 import kgm.loader
+from kgm.definednamespaces import MRR
 from kgm.sparql import query
 from kgm.utils import (
     VersionIndicatorComparison,
@@ -251,6 +252,44 @@ def test_duplicate_additional_types_resolve_one_main_entity():
         if artifact.name == "artifact6.ttl"
     ]
     assert main_entities == [URIRef("http://example.com/dataset/6")]
+
+
+@pytest.mark.parametrize(
+    ("matches", "ambiguous"),
+    [
+        ((0,), False),
+        ((1,), False),
+        ((0, 1), False),
+        ((0,), True),
+    ],
+    ids=["first-type", "second-type", "both-types", "two-entities"],
+)
+def test_distinct_additional_types_resolve_one_main_entity(tmp_path, matches, ambiguous):
+    artifact = tmp_path / "artifact.ttl"
+    manifest = tmp_path / "manifest.ttl"
+    entity = URIRef("https://example.com/entity")
+    classes = tuple(URIRef(f"https://example.com/Class{i}") for i in range(2))
+    data = Graph()
+    for i in matches:
+        data.add((entity, RDF.type, classes[i]))
+    if ambiguous:
+        data.add((URIRef("https://example.com/other-entity"), RDF.type, classes[1]))
+    data.serialize(destination=artifact, format="turtle")
+
+    manifest_graph = Graph()
+    resource = BNode()
+    manifest_graph.add((resource, PROF.hasArtifact, Literal(artifact.name)))
+    manifest_graph.add((resource, PROF.hasRole, MRR.ResourceData))
+    for cls in classes:
+        manifest_graph.add((resource, SDO.additionalType, cls))
+
+    manifest_data = (manifest, tmp_path, manifest_graph)
+    if ambiguous:
+        with pytest.raises(ValueError, match="more than one Main Entity"):
+            denormalise_artifacts(manifest_data)
+    else:
+        artifacts = denormalise_artifacts(manifest_data)
+        assert artifacts[artifact]["main_entity"] == entity
 
 
 @pytest.mark.parametrize("explicit_type", [False, True])
